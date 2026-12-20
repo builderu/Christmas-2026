@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>크리스마스 선물뽑기 카드게임</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; font-family: 'Noto Sans KR', sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1f3b2c 0%, #0d1f17 55%, #07120d 100%);
+      color: #fef9e7;
+      overflow-x: hidden;
+    }
+    #snowCanvas {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .glass-panel {
+      background: rgba(15, 36, 26, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(246, 211, 101, 0.35);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .card-slot {
+      perspective: 1000px;
+      aspect-ratio: 3 / 4.2;
+      cursor: pointer;
+    }
+    .card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d;
+    }
+    .card-slot.flipped .card-inner {
+      transform: rotateY(180deg);
+    }
+    .card-slot.disabled {
+      cursor: default;
+    }
+    .card-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+    }
+    .card-front {
+      background: linear-gradient(155deg, #9b1c2c 0%, #6e101c 60%, #4d0a13 100%);
+      border: 2px solid #f6d365;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 4px;
+    }
+    @media (min-width: 640px) {
+      .card-front { padding: 10px 8px; border-width: 2.5px; }
+    }
+    .card-front:hover {
+      border-color: #ffe89e;
+      filter: brightness(1.06);
+    }
+    .card-back {
+      background: linear-gradient(145deg, #fffdf5 0%, #f9ebd2 100%);
+      border: 2.5px solid #d4af37;
+      transform: rotateY(180deg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+      text-align: center;
+    }
+    .card-tarot-pattern {
+      background-image: radial-gradient(rgba(246, 211, 101, 0.16) 1px, transparent 1px);
+      background-size: 12px 12px;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.4s ease forwards; }
+    @keyframes shuffleLeft {
+      0%, 100% { transform: translateX(0) rotate(0deg); }
+      50% { transform: translateX(-56px) rotate(-14deg) scale(1.04); }
+    }
+    @keyframes shuffleRight {
+      0%, 100% { transform: translateX(0) rotate(0deg); }
+      50% { transform: translateX(56px) rotate(14deg) scale(1.04); }
+    }
+    @keyframes shuffleCenter {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-16px) scale(1.06); }
+    }
+    .shuffle-card-1 { animation: shuffleLeft 0.55s ease-in-out infinite; }
+    .shuffle-card-2 { animation: shuffleCenter 0.55s ease-in-out infinite; }
+    .shuffle-card-3 { animation: shuffleRight 0.55s ease-in-out infinite; }
+  </style>
+</head>
+<body class="relative">
+  <canvas id="snowCanvas"></canvas>
+
+  <main class="relative z-10 max-w-5xl mx-auto px-3 sm:px-6 py-6 sm:py-10 space-y-6">
+    <!-- 헤더 -->
+    <header class="text-center space-y-2">
+      <div class="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-red-900/60 border border-amber-300/40 text-2xl sm:text-4xl font-black text-amber-200 tracking-tight drop-shadow">
+        🎄 메리 크리스마스 🎄
+      </div>
+      <h1 class="text-sm sm:text-base font-bold text-amber-100/95">
+        크리스마스 선물이 도착했어요
+      </h1>
+      <p id="headerSubtitle" class="text-xs sm:text-sm text-emerald-100/80">
+        4장의 카드 중 1장을 골라 특별한 선물을 확인하세요!
+      </p>
+    </header>
+
+    <!-- 관리자 설정 화면 -->
+    <section id="adminSection" class="hidden glass-panel rounded-3xl p-5 sm:p-8 space-y-6 fade-in">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-amber-300/20 pb-4">
+        <div>
+          <h2 class="text-lg sm:text-xl font-black text-amber-200">⚙️ 선물 및 참가자 설정</h2>
+          <p class="text-xs text-emerald-100/75 mt-0.5">선물 4개와 참가자 이름을 입력하면 공유용 링크가 자동 생성됩니다.</p>
+        </div>
+        <button id="previewGameBtn" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs sm:text-sm font-black shadow">
+          🎮 게임 미리보기 테스트
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-amber-200 mb-1">참가자 이름</label>
+          <input id="player1Input" type="text" value="참가자 1" class="w-full px-3 py-2 rounded-xl bg-black/30 border border-amber-300/35 text-sm text-white focus:outline-none focus:border-amber-300" />
+        </div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <label class="text-xs sm:text-sm font-bold text-amber-200">🎁 선물 목록 (총 4개)</label>
+          <button id="resetGiftsBtn" class="text-[11px] text-amber-200/80 hover:text-amber-200 underline">기본값으로 초기화</button>
+        </div>
+        <div id="giftInputsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <div class="glass-panel rounded-2xl p-4 sm:p-5 border border-amber-300/30 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-black text-amber-200">🔗 참가자 게임 링크</h3>
+            <p class="text-[11px] text-emerald-100/75">반드시 호스팅된 주소(https://...)에서 복사해 보내주세요.</p>
+          </div>
+          <button id="refreshLinksBtn" class="px-3 py-1.5 rounded-xl bg-red-800 hover:bg-red-700 text-xs font-bold text-white shrink-0">
+            링크 새로고침
+          </button>
+        </div>
+        <div id="linksContainer" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- 게임 규칙 안내 화면 -->
+    <section id="rulesSection" class="hidden glass-panel rounded-3xl p-6 sm:p-8 text-center space-y-5 max-w-md mx-auto fade-in border border-amber-300/35">
+      <div id="previewModeBadge" class="hidden inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-950/70 border border-amber-300/45 text-[11px] sm:text-xs font-bold text-amber-200">
+        👀 미리보기 모드 (기한·1회 제한 미적용)
+      </div>
+
+      <div class="text-4xl sm:text-5xl tracking-wider select-none">🎄🎁🎅</div>
+
+      <h2 class="text-xl sm:text-2xl font-black text-amber-200 leading-snug">
+        <span id="welcomePlayerName" class="text-amber-300">참가자 1</span>야,<br />
+        즐겁게 뽑아봐 화이팅!!
+      </h2>
+
+      <div class="text-left bg-[#0c261b]/85 rounded-2xl p-4 sm:p-5 space-y-3 text-xs sm:text-sm text-emerald-50 border border-emerald-200/15">
+        <div class="text-center font-black text-amber-200 text-sm sm:text-base pb-1">
+          📜 게임의 규칙
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="w-6 h-6 rounded-full bg-red-800 border border-amber-300/40 text-amber-200 font-black text-xs flex items-center justify-center shrink-0">1</span>
+          <p>기회는 <strong>한 번만!</strong> 신중하게 골라주세요.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="w-6 h-6 rounded-full bg-red-800 border border-amber-300/40 text-amber-200 font-black text-xs flex items-center justify-center shrink-0">2</span>
+          <p>총 <strong>1개의 카드</strong>를 고를 수 있어요.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="w-6 h-6 rounded-full bg-red-800 border border-amber-300/40 text-amber-200 font-black text-xs flex items-center justify-center shrink-0">3</span>
+          <p>뽑기 기한: <strong>12월 22일까지</strong></p>
+        </div>
+      </div>
+
+      <div class="space-y-2.5 pt-1">
+        <button id="startGameBtn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-500 hover:brightness-105 text-emerald-950 font-black text-base shadow-lg border border-amber-100/60">
+          🎴 게임 시작하기
+        </button>
+        <button id="backToAdminFromRulesBtn" class="hidden w-full py-3 rounded-2xl bg-white/10 hover:bg-white/15 text-emerald-100/90 font-bold text-sm border border-white/15">
+          ← 호스트 설정으로 돌아가기
+        </button>
+      </div>
+    </section>
+
+    <!-- 카드 섞는 중 화면 -->
+    <section id="shuffleSection" class="hidden glass-panel rounded-3xl p-8 sm:p-12 text-center space-y-8 max-w-md mx-auto fade-in border border-amber-300/40">
+      <div class="relative h-36 sm:h-40 flex items-center justify-center">
+        <div class="shuffle-card-1 absolute w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-gradient-to-br from-[#9b1c2c] to-[#4d0a13] border-2 border-amber-300 shadow-xl flex items-center justify-center text-3xl">🎄</div>
+        <div class="shuffle-card-2 absolute w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-gradient-to-br from-[#b71c1c] to-[#6e101c] border-2 border-amber-200 shadow-2xl flex items-center justify-center text-3xl z-10">🎁</div>
+        <div class="shuffle-card-3 absolute w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-gradient-to-br from-[#9b1c2c] to-[#4d0a13] border-2 border-amber-300 shadow-xl flex items-center justify-center text-3xl">🎅</div>
+      </div>
+      <div class="space-y-2">
+        <h3 class="text-xl sm:text-2xl font-black text-amber-200 animate-pulse">카드를 열심히 섞고 있어요...</h3>
+        <p class="text-xs sm:text-sm text-emerald-100/80">잠시 후 4장의 카드가 나타납니다 ✨</p>
+      </div>
+    </section>
+
+    <!-- 게임 보드 (2x2 배열) -->
+    <section id="boardSection" class="hidden glass-panel rounded-3xl p-4 sm:p-6 space-y-5 fade-in max-w-md mx-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs sm:text-sm font-bold text-amber-100">
+          참가자: <span id="boardPlayerName" class="text-amber-300 font-black">-</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="px-3 sm:px-4 py-1 sm:py-1.5 rounded-full bg-red-900/70 border border-amber-300/45 text-xs sm:text-sm font-bold text-amber-100">
+            남은 기회: <span id="remainingPicks" class="text-amber-300 font-black">1</span> / 1
+          </div>
+          <button id="backToAdminFromBoard" class="hidden px-3 py-1 sm:py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-amber-100 border border-white/20">
+            설정으로
+          </button>
+        </div>
+      </div>
+
+      <!-- 가로 2장 × 세로 2줄 -->
+      <div id="cardsGrid" class="grid grid-cols-2 gap-3 sm:gap-5"></div>
+
+      <!-- 당첨 결과 배너 -->
+      <div id="resultBanner" class="hidden glass-panel rounded-3xl p-5 sm:p-7 text-center border-2 border-amber-300/70 space-y-4 fade-in">
+        <div class="text-3xl">🎉🎄🎉</div>
+        <h3 class="text-lg sm:text-2xl font-black text-amber-200">
+          <span id="resultPlayerName">참가자</span>님의 크리스마스 당첨 선물!
+        </h3>
+        <div id="resultGiftsList" class="grid sm:grid-cols-2 gap-3 max-w-lg mx-auto"></div>
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <button id="saveResultBtn" class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-sm shadow">
+            📸 당첨 화면 저장 (PNG)
+          </button>
+          <button id="viewAllGiftsResultBtn" class="px-5 py-2.5 rounded-xl bg-emerald-800/90 hover:bg-emerald-700 text-amber-100 font-black text-sm shadow border border-amber-300/45">
+            🎁 모든 선물 보기
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 재방문 완료 화면 -->
+    <section id="completedSection" class="hidden glass-panel rounded-3xl p-6 sm:p-8 text-center space-y-5 max-w-xl mx-auto fade-in">
+      <div class="text-4xl">🎁✨</div>
+      <h2 class="text-xl sm:text-2xl font-black text-amber-200">이미 참여가 완료되었습니다!</h2>
+      <p class="text-xs sm:text-sm text-emerald-100/80"><span id="completedPlayerName" class="font-bold text-white"></span>님이 뽑으신 선물 내역입니다.</p>
+      <div id="completedGiftsList" class="grid sm:grid-cols-2 gap-3"></div>
+      <div class="flex flex-wrap items-center justify-center gap-3">
+        <button id="retrySameResultBtn" class="px-5 py-2.5 rounded-xl bg-red-800 hover:bg-red-700 text-amber-100 font-black text-sm shadow border border-amber-300/45">
+          🔄 다시 해보기
+        </button>
+        <button id="saveCompletedBtn" class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-sm shadow">
+          📸 당첨 화면 저장 (PNG)
+        </button>
+        <button id="viewAllGiftsCompletedBtn" class="px-5 py-2.5 rounded-xl bg-emerald-800/90 hover:bg-emerald-700 text-amber-100 font-black text-sm shadow border border-amber-300/45">
+          🎁 모든 선물 보기
+        </button>
+      </div>
+    </section>
+
+    <!-- 마감 안내 화면 -->
+    <section id="expiredSection" class="hidden glass-panel rounded-3xl p-8 text-center space-y-4 max-w-md mx-auto fade-in">
+      <div class="text-4xl">⏰</div>
+      <h2 class="text-xl font-black text-amber-200">이벤트가 마감되었습니다</h2>
+      <p class="text-sm text-emerald-100/80">크리스마스 선물뽑기 참여 기한(2026년 12월 22일)이 지났습니다.</p>
+    </section>
+  </main>
+
+  <!-- 전체 선물 목록 모달 -->
+  <div id="allGiftsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl max-w-lg w-full p-5 sm:p-6 space-y-4 border border-amber-300/50 fade-in">
+      <div class="flex items-center justify-between border-b border-amber-300/20 pb-3">
+        <h3 class="text-base sm:text-lg font-black text-amber-200">🎁 전체 선물 목록 (4종)</h3>
+        <button id="closeAllGiftsModalBtn" class="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-amber-100">
+          닫기 ✕
+        </button>
+      </div>
+      <div id="allGiftsList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[60vh] overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-emerald-950/95 border border-amber-300/60 text-amber-100 text-xs sm:text-sm font-bold shadow-2xl hidden"></div>
+
+  <script>
+    // 눈 내리는 배경
+    (function initSnow() {
+      const canvas = document.getElementById('snowCanvas');
+      const ctx = canvas.getContext('2d');
+      const flakes = [];
+      function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resize);
+      resize();
+      for (let i = 0; i < 65; i++) {
+        flakes.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: Math.random() * 2.6 + 0.9,
+          speedY: Math.random() * 0.75 + 0.3,
+          speedX: (Math.random() - 0.5) * 0.45,
+          alpha: Math.random() * 0.6 + 0.3
+        });
+      }
+      function loop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const f of flakes) {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 250, 240, ${f.alpha})`;
+          ctx.fill();
+          f.y += f.speedY;
+          f.x += f.speedX;
+          if (f.y > canvas.height + 5) { f.y = -5; f.x = Math.random() * canvas.width; }
+          if (f.x > canvas.width + 5) f.x = -5;
+          if (f.x < -5) f.x = canvas.width + 5;
+        }
+        requestAnimationFrame(loop);
+      }
+      loop();
+    })();
+
+    // 카드 4종 (산타, 루돌프, 선물, 트리)
+    const CARD_THEMES = [
+      { id: 'santa', name: '산타', svg: '<svg viewBox="0 0 64 64" class="w-full h-full"><circle cx="32" cy="36" r="18" fill="#fbd3b0"/><path d="M12 28c2-15 38-15 40 0z" fill="#d93025"/><circle cx="32" cy="10" r="6" fill="#fff"/><rect x="12" y="25" width="40" height="8" rx="4" fill="#fff"/><path d="M16 38c0 14 32 14 32 0 0 6-6 18-16 18s-16-12-16-18z" fill="#fff"/><circle cx="25" cy="35" r="2.5" fill="#222"/><circle cx="39" cy="35" r="2.5" fill="#222"/><circle cx="32" cy="40" r="3" fill="#e05a47"/></svg>' },
+      { id: 'rudolph', name: '루돌프', svg: '<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M18 22L10 10M14 16l4-5M46 22l8-12M50 16l-4-5" stroke="#6d4c41" stroke-width="4" stroke-linecap="round"/><ellipse cx="32" cy="38" rx="18" ry="16" fill="#a1663f"/><circle cx="24" cy="34" r="3" fill="#222"/><circle cx="40" cy="34" r="3" fill="#222"/><circle cx="32" cy="42" r="5" fill="#e53935"/></svg>' },
+      { id: 'gift', name: '선물', svg: '<svg viewBox="0 0 64 64" class="w-full h-full"><rect x="12" y="24" width="40" height="30" rx="4" fill="#d32f2f"/><rect x="8" y="18" width="48" height="10" rx="3" fill="#e53935"/><rect x="28" y="18" width="8" height="36" fill="#f6d365"/><path d="M32 18c-8-10-18-6-12 0zM32 18c8-10 18-6 12 0z" fill="#f6d365"/></svg>' },
+      { id: 'tree', name: '트리', svg: '<svg viewBox="0 0 64 64" class="w-full h-full"><rect x="27" y="48" width="10" height="10" fill="#6d4c41"/><polygon points="32,10 14,32 50,32" fill="#2e7d32"/><polygon points="32,20 10,44 54,44" fill="#388e3c"/><polygon points="32,30 8,52 56,52" fill="#1b5e20"/><circle cx="32" cy="10" r="4" fill="#f6d365"/></svg>' }
+    ];
+
+    const DEFAULT_GIFTS = [
+      '롯데시네마상품권 5만원', '공차 5만원', '아웃백 10만원', '고모가 골라주기 ㅋ'
+    ];
+
+    const state = {
+      gifts: [...DEFAULT_GIFTS],
+      player1: '참가자 1',
+      currentPlayer: '참가자 1',
+      isPreview: false,
+      cards: [],
+      picked: [],
+      maxPicks: 1
+    };
+
+    function encodeGiftsToBase64(arr) {
+      const json = JSON.stringify(arr);
+      const bytes = new TextEncoder().encode(json);
+      let bin = '';
+      bytes.forEach(b => bin += String.fromCharCode(b));
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function decodeGiftsFromBase64(str) {
+      try {
+        const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+        const bin = atob(b64);
+        const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+        const json = new TextDecoder().decode(bytes);
+        const parsed = JSON.parse(json);
+        if (Array.isArray(parsed) && parsed.length === 4) return parsed;
+      } catch (e) {}
+      return null;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function showSection(id) {
+      ['adminSection', 'rulesSection', 'shuffleSection', 'boardSection', 'completedSection', 'expiredSection'].forEach(sec => {
+        document.getElementById(sec).classList.toggle('hidden', sec !== id);
+      });
+    }
+
+    function renderGiftInputs() {
+      const grid = document.getElementById('giftInputsGrid');
+      grid.innerHTML = '';
+      state.gifts.forEach((gift, idx) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2';
+        row.innerHTML = `
+          <span class="w-7 text-center text-xs font-black text-amber-300">${idx + 1}</span>
+          <input data-idx="${idx}" type="text" value="${gift.replace(/"/g, '&quot;')}" class="flex-1 px-3 py-2 rounded-xl bg-black/30 border border-amber-300/30 text-sm text-white focus:outline-none focus:border-amber-300" />
+        `;
+        row.querySelector('input').addEventListener('input', (e) => {
+          state.gifts[idx] = e.target.value;
+          renderLinks();
+        });
+        grid.appendChild(row);
+      });
+    }
+
+    function renderLinks() {
+      const container = document.getElementById('linksContainer');
+      const base = window.location.origin + window.location.pathname;
+      const encoded = encodeGiftsToBase64(state.gifts);
+      const players = [state.player1 || '참가자 1'];
+      container.innerHTML = '';
+      players.forEach((name) => {
+        const url = `${base}?player=${encodeURIComponent(name)}&gifts=${encoded}`;
+        const box = document.createElement('div');
+        box.className = 'flex flex-col sm:flex-row sm:items-center gap-2 bg-black/25 p-2.5 rounded-xl border border-white/10';
+        box.innerHTML = `
+          <span class="text-xs font-bold text-amber-200 shrink-0 sm:w-28">${name}님 링크</span>
+          <input type="text" readonly value="${url}" class="flex-1 px-2.5 py-1.5 rounded-lg bg-black/40 text-[11px] text-emerald-100 border border-white/10" />
+          <button class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-black shrink-0">링크 복사</button>
+        `;
+        box.querySelector('button').addEventListener('click', () => {
+          const input = box.querySelector('input');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(() => showToast(`${name}님 링크가 복사되었습니다!`)).catch(() => {
+              input.select();
+              document.execCommand('copy');
+              showToast(`${name}님 링크가 복사되었습니다!`);
+            });
+          } else {
+            input.select();
+            document.execCommand('copy');
+            showToast(`${name}님 링크가 복사되었습니다!`);
+          }
+        });
+        container.appendChild(box);
+      });
+    }
+
+    function setupDeck() {
+      const shuffledGifts = [...state.gifts].sort(() => Math.random() - 0.5);
+      state.cards = CARD_THEMES.map((theme, i) => ({
+        theme,
+        gift: shuffledGifts[i],
+        flipped: false
+      }));
+      state.picked = [];
+    }
+
+    function renderBoard() {
+      document.getElementById('boardPlayerName').textContent = state.currentPlayer;
+      document.getElementById('remainingPicks').textContent = state.maxPicks - state.picked.length;
+      document.getElementById('backToAdminFromBoard').classList.toggle('hidden', !state.isPreview);
+      document.getElementById('resultBanner').classList.add('hidden');
+
+      const grid = document.getElementById('cardsGrid');
+      grid.innerHTML = '';
+      state.cards.forEach((card, index) => {
+        const slot = document.createElement('div');
+        slot.className = 'card-slot';
+        slot.innerHTML = `
+          <div class="card-inner">
+            <div class="card-face card-front card-tarot-pattern">
+              <div class="w-4/5 sm:w-3/4 aspect-square flex items-center justify-center">${card.theme.svg}</div>
+            </div>
+            <div class="card-face card-back">
+              <div class="text-[11px] sm:text-sm font-bold text-red-700 mb-1.5">🎉 당첨!</div>
+              <div class="card-gift-label text-sm sm:text-lg font-black text-emerald-950 leading-tight break-all px-0.5">${card.gift}</div>
+            </div>
+          </div>`;
+        slot.addEventListener('click', () => handlePick(index, slot));
+        grid.appendChild(slot);
+      });
+    }
+
+    function handlePick(index, slot) {
+      if (state.cards[index].flipped || state.picked.length >= state.maxPicks) return;
+      const storageKey = `xmas_gift_done_${state.currentPlayer}`;
+      const saved = localStorage.getItem(storageKey);
+
+      if (saved) {
+        try {
+          const savedItems = JSON.parse(saved);
+          if (Array.isArray(savedItems) && savedItems[0]) {
+            state.cards[index].gift = savedItems[0].gift;
+            const labelEl = slot.querySelector('.card-gift-label');
+            if (labelEl) labelEl.textContent = savedItems[0].gift;
+          }
+        } catch (e) {}
+      }
+
+      state.cards[index].flipped = true;
+      state.picked.push(state.cards[index]);
+      slot.classList.add('flipped', 'disabled');
+      document.getElementById('remainingPicks').textContent = state.maxPicks - state.picked.length;
+
+      if (state.picked.length === state.maxPicks) {
+        if (!saved) {
+          localStorage.setItem(storageKey, JSON.stringify(state.picked.map(p => ({ name: p.theme.name, gift: p.gift }))));
+        }
+        setTimeout(() => showResultBanner(), 650);
+      }
+    }
+
+    function renderGiftCards(targetEl, items) {
+      targetEl.innerHTML = items.map(item => `
+        <div class="rounded-2xl bg-black/30 border border-amber-300/45 p-4 text-center">
+          <div class="text-xs font-bold text-amber-300 mb-1">${item.name || item.theme?.name} 카드</div>
+          <div class="text-base sm:text-lg font-black text-white break-keep">${item.gift}</div>
+        </div>
+      `).join('');
+    }
+
+    function showResultBanner() {
+      document.getElementById('resultPlayerName').textContent = state.currentPlayer;
+      renderGiftCards(document.getElementById('resultGiftsList'), state.picked);
+      const banner = document.getElementById('resultBanner');
+      banner.classList.remove('hidden');
+      banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function openAllGiftsModal(wonGifts = []) {
+      const wonSet = new Set(wonGifts.map(g => (typeof g === 'string' ? g : g.gift)));
+      const listEl = document.getElementById('allGiftsList');
+      listEl.innerHTML = state.gifts.map((gift, idx) => {
+        const isWon = wonSet.has(gift);
+        return `
+          <div class="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border ${isWon ? 'bg-amber-400/20 border-amber-300 text-amber-100' : 'bg-black/30 border-white/10 text-emerald-50'}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-full bg-red-800/90 border border-amber-300/40 text-amber-200 text-xs font-black flex items-center justify-center shrink-0">${idx + 1}</span>
+              <span class="text-xs sm:text-sm font-bold truncate">${gift}</span>
+            </div>
+            ${isWon ? '<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-300 text-emerald-950 shrink-0">내 당첨</span>' : ''}
+          </div>
+        `;
+      }).join('');
+      document.getElementById('allGiftsModal').classList.remove('hidden');
+    }
+
+    function closeAllGiftsModal() {
+      document.getElementById('allGiftsModal').classList.add('hidden');
+    }
+
+    function downloadResultPng(playerName, items) {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 500;
+        const ctx = canvas.getContext('2d');
+
+        const grad = ctx.createLinearGradient(0, 0, 800, 500);
+        grad.addColorStop(0, '#1f3b2c');
+        grad.addColorStop(1, '#091610');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 800, 500);
+
+        ctx.strokeStyle = '#f6d365';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(24, 24, 752, 452);
+
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 34px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🎄 2026 크리스마스 선물 당첨 결과 🎄', 400, 105);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 26px "Noto Sans KR", sans-serif';
+        ctx.fillText(`${playerName}님의 당첨 선물`, 400, 160);
+
+        items.forEach((item, idx) => {
+          const y = 225 + idx * 105;
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+          ctx.fillRect(110, y, 580, 82);
+          ctx.strokeStyle = 'rgba(246, 211, 101, 0.6)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(110, y, 580, 82);
+
+          ctx.fillStyle = '#fcd34d';
+          ctx.font = 'bold 18px "Noto Sans KR", sans-serif';
+          ctx.fillText(`${item.name || item.theme?.name || '카드'}`, 400, y + 30);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 26px "Noto Sans KR", sans-serif';
+          ctx.fillText(item.gift, 400, y + 64);
+        });
+
+        const link = document.createElement('a');
+        link.download = `${playerName}_크리스마스_선물결과.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        showToast('당첨 결과가 PNG 이미지로 저장되었습니다!');
+      } catch (e) {
+        showToast('이미지 저장 중 오류가 발생했습니다.');
+      }
+    }
+
+    // 자동 재생 캐럴 플레이어 (버튼 없음 - 진입 및 첫 터치/클릭 시 자동 시작)
+    const autoCarolPlayer = (function () {
+      let audioCtx = null;
+      let timer = null;
+      let isPlaying = false;
+      let stepIdx = 0;
+
+      // 경쾌한 크리스마스 팝풍 오리지널 진행 (멜로디 + 코드 화음 + 베이스)
+      const steps = [
+        [523.25, 0.22, [261.63, 329.63, 392.00], 130.81],
+        [659.25, 0.22, null, 0],
+        [783.99, 0.22, [261.63, 329.63, 392.00], 196.00],
+        [659.25, 0.22, null, 0],
+        [880.00, 0.22, [261.63, 329.63, 392.00], 130.81],
+        [783.99, 0.22, null, 0],
+        [659.25, 0.22, [261.63, 329.63, 392.00], 196.00],
+        [523.25, 0.22, null, 0],
+        [698.46, 0.22, [261.63, 349.23, 440.00], 174.61],
+        [880.00, 0.22, null, 0],
+        [1046.50, 0.22, [261.63, 349.23, 440.00], 130.81],
+        [880.00, 0.22, null, 0],
+        [783.99, 0.22, [261.63, 349.23, 440.00], 174.61],
+        [698.46, 0.22, null, 0],
+        [659.25, 0.44, [261.63, 329.63, 392.00], 130.81],
+        [587.33, 0.22, [246.94, 293.66, 392.00], 196.00],
+        [698.46, 0.22, null, 0],
+        [783.99, 0.22, [246.94, 293.66, 392.00], 146.83],
+        [987.77, 0.22, null, 0],
+        [880.00, 0.22, [246.94, 293.66, 392.00], 196.00],
+        [783.99, 0.22, null, 0],
+        [698.46, 0.22, [246.94, 293.66, 392.00], 146.83],
+        [587.33, 0.22, null, 0],
+        [659.25, 0.22, [261.63, 329.63, 392.00], 130.81],
+        [783.99, 0.22, null, 0],
+        [1046.50, 0.44, [261.63, 329.63, 392.00], 196.00],
+        [783.99, 0.22, null, 0],
+        [659.25, 0.22, [261.63, 329.63, 392.00], 130.81],
+        [523.25, 0.44, [261.63, 329.63, 392.00], 130.81],
+        [0, 0.22, null, 0]
+      ];
+
+      function playBell(freq, dur, vol) {
+        const now = audioCtx.currentTime;
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc1.type = 'triangle';
+        osc2.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(freq * 2, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur * 1.6);
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + dur * 1.65);
+        osc2.stop(now + dur * 1.65);
+      }
+
+      function playChord(freqs, dur) {
+        const now = audioCtx.currentTime;
+        freqs.forEach(f => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.022, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur * 1.8);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + dur * 1.85);
+        });
+      }
+
+      function playBass(freq, dur) {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.045, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur * 1.3);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + dur * 1.35);
+      }
+
+      function playNext() {
+        if (!isPlaying || !audioCtx) return;
+        const [melodyFreq, dur, chord, bass] = steps[stepIdx];
+        stepIdx = (stepIdx + 1) % steps.length;
+        if (melodyFreq > 0) playBell(melodyFreq, dur, 0.065);
+        if (chord) playChord(chord, dur);
+        if (bass > 0) playBass(bass, dur);
+        timer = setTimeout(playNext, dur * 1000);
+      }
+
+      async function start() {
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            await audioCtx.resume();
+          }
+          if (audioCtx.state === 'running' && !isPlaying) {
+            isPlaying = true;
+            playNext();
+          }
+        } catch (e) {}
+      }
+
+      function bindUnlockEvents() {
+        const unlock = () => {
+          start();
+        };
+        window.addEventListener('pointerdown', unlock, { passive: true });
+        window.addEventListener('touchstart', unlock, { passive: true });
+        window.addEventListener('keydown', unlock, { passive: true });
+      }
+
+      return { start, bindUnlockEvents };
+    })();
+
+    // 이벤트 연결
+    document.getElementById('player1Input').addEventListener('input', (e) => { state.player1 = e.target.value; renderLinks(); });
+    document.getElementById('refreshLinksBtn').addEventListener('click', () => { renderLinks(); showToast('링크를 새로고침했습니다.'); });
+    document.getElementById('resetGiftsBtn').addEventListener('click', () => {
+      state.gifts = [...DEFAULT_GIFTS];
+      renderGiftInputs();
+      renderLinks();
+      showToast('기본 선물 목록으로 초기화했습니다.');
+    });
+    document.getElementById('previewGameBtn').addEventListener('click', () => {
+      state.isPreview = true;
+      state.currentPlayer = state.player1 || '미리보기';
+      const saved = localStorage.getItem(`xmas_gift_done_${state.currentPlayer}`);
+      if (saved) {
+        const items = JSON.parse(saved);
+        document.getElementById('completedPlayerName').textContent = state.currentPlayer;
+        renderGiftCards(document.getElementById('completedGiftsList'), items);
+        showSection('completedSection');
+        return;
+      }
+      document.getElementById('welcomePlayerName').textContent = state.currentPlayer;
+      document.getElementById('previewModeBadge').classList.remove('hidden');
+      document.getElementById('backToAdminFromRulesBtn').classList.remove('hidden');
+      showSection('rulesSection');
+    });
+    document.getElementById('backToAdminFromRulesBtn').addEventListener('click', () => showSection('adminSection'));
+    document.getElementById('backToAdminFromBoard').addEventListener('click', () => showSection('adminSection'));
+    document.getElementById('startGameBtn').addEventListener('click', () => {
+      setupDeck();
+      renderBoard();
+      showSection('shuffleSection');
+      setTimeout(() => {
+        showSection('boardSection');
+      }, 1800);
+    });
+    document.getElementById('retrySameResultBtn').addEventListener('click', () => {
+      setupDeck();
+      renderBoard();
+      showSection('shuffleSection');
+      setTimeout(() => {
+        showSection('boardSection');
+      }, 1800);
+    });
+    document.getElementById('saveResultBtn').addEventListener('click', () => downloadResultPng(state.currentPlayer, state.picked));
+    document.getElementById('viewAllGiftsResultBtn').addEventListener('click', () => openAllGiftsModal(state.picked));
+    document.getElementById('saveCompletedBtn').addEventListener('click', () => {
+      const saved = JSON.parse(localStorage.getItem(`xmas_gift_done_${state.currentPlayer}`) || '[]');
+      downloadResultPng(state.currentPlayer, saved);
+    });
+    document.getElementById('viewAllGiftsCompletedBtn').addEventListener('click', () => {
+      const saved = JSON.parse(localStorage.getItem(`xmas_gift_done_${state.currentPlayer}`) || '[]');
+      openAllGiftsModal(saved);
+    });
+    document.getElementById('closeAllGiftsModalBtn').addEventListener('click', closeAllGiftsModal);
+    document.getElementById('allGiftsModal').addEventListener('click', (e) => {
+      if (e.target.id === 'allGiftsModal') closeAllGiftsModal();
+    });
+
+    // 초기화
+    (function init() {
+      autoCarolPlayer.bindUnlockEvents();
+      autoCarolPlayer.start();
+
+      const params = new URLSearchParams(window.location.search);
+      const playerParam = params.get('player');
+      const giftsParam = params.get('gifts');
+
+      if (playerParam && giftsParam) {
+        const now = new Date();
+        const deadline = new Date('2026-12-22T23:59:59+09:00');
+        if (now > deadline) {
+          showSection('expiredSection');
+          return;
+        }
+        const decoded = decodeGiftsFromBase64(giftsParam);
+        if (decoded) state.gifts = decoded;
+        state.currentPlayer = playerParam;
+        state.isPreview = false;
+
+        const saved = localStorage.getItem(`xmas_gift_done_${playerParam}`);
+        if (saved) {
+          const items = JSON.parse(saved);
+          document.getElementById('completedPlayerName').textContent = playerParam;
+          renderGiftCards(document.getElementById('completedGiftsList'), items);
+          showSection('completedSection');
+        } else {
+          document.getElementById('welcomePlayerName').textContent = playerParam;
+          document.getElementById('previewModeBadge').classList.add('hidden');
+          document.getElementById('backToAdminFromRulesBtn').classList.add('hidden');
+          showSection('rulesSection');
+        }
+      } else {
+        renderGiftInputs();
+        renderLinks();
+        showSection('adminSection');
+      }
+    })();
+  </script>
+</body>
+</html>
